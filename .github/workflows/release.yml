@@ -99,19 +99,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.upload_release)
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: test
           files: ${{ steps.apk.outputs.path }}
           generate_release_notes: true
-          body: |
-            ## 快手视频 TV 版（第三方）
-
-            APK 类型：${{ steps.signing.outputs.available == 'true' && '✅ 已签名' || '⚠️ 无签名（需在设备上关闭签名校验或使用相同签名覆盖）' }}
-
-            ### 安装
-            直接下载 APK 安装到 Android TV / 盒子。若无签名，部分设备需先卸载旧版。
-
-            ### 遥控器
-            - 上/下：切换视频
-            - OK：暂停/显示信息
-            - 左/右：快进快退
-            - 菜单键：收藏
-            - GUIDE/F：进入「我的」
+          
