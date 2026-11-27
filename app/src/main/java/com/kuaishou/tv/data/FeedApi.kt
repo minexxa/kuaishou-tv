@@ -4,9 +4,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -72,14 +74,14 @@ class FeedApi {
      */
     suspend fun getFeed(page: Int = 1): Result<List<VideoInfo>> = withContext(Dispatchers.IO) {
         try {
-            val body = mapOf(
-                "query" to FEED_QUERY,
-                "variables" to mapOf("page" to page.toString()),
-            )
-            val payload = json.encodeToString(
-                kotlinx.serialization.serializer<Map<String, Any>>(),
-                body,
-            )
+            // 必须用 JsonObject 构造：Map<String, Any> 会把嵌套的 variables
+            // 序列化成字符串 "{page=1}"，快手将返回 400 "Variables are invalid JSON."
+            val payload = buildJsonObject {
+                put("query", FEED_QUERY)
+                put("variables", buildJsonObject {
+                    put("page", page.toString())
+                })
+            }.toString()
             val request = Request.Builder()
                 .url(GRAPHQL_URL)
                 .header("User-Agent", PC_UA)
@@ -91,7 +93,10 @@ class FeedApi {
 
             val responseBody = client.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return@withContext Result.failure(Exception("GraphQL HTTP ${resp.code}"))
+                    val hint = resp.body?.string()?.take(80)?.replace('\n', ' ')
+                    return@withContext Result.failure(
+                        Exception("GraphQL HTTP ${resp.code}: ${hint ?: "无响应体"}")
+                    )
                 }
                 resp.body?.string()
             } ?: return@withContext Result.failure(Exception("GraphQL 无响应"))

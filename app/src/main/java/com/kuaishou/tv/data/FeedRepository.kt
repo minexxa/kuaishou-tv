@@ -45,19 +45,30 @@ class FeedRepository(private val api: FeedApi = FeedApi()) {
     suspend fun loadMore(targetCount: Int = 5): Result<Int> = withContext(Dispatchers.IO) {
         if (isLoading) return@withContext Result.success(0)
         isLoading = true
+        // 记录最后一次网络错误：全部拉取失败时透传给 UI，避免只显示笼统的"没有加载到视频"
+        var lastError: Throwable? = null
         try {
             if (!landscapeOnly) {
                 var added = 0
                 var round = 0
                 while (added < targetCount && round < 3) {
                     round++
-                    val batch = api.getFeed(page = pageCursor++).getOrNull() ?: continue
+                    val result = api.getFeed(page = pageCursor++)
+                    val batch = result.getOrNull()
+                    if (batch == null) {
+                        lastError = result.exceptionOrNull()
+                        continue
+                    }
                     for (video in batch) {
                         if (video.awemeId.isBlank() || !seenIds.add(video.awemeId)) continue
                         videos.add(video)
                         added++
                         if (added >= targetCount) break
                     }
+                }
+                // 一条都没加到且确有网络错误 → 把真实原因抛给 UI
+                if (added == 0 && lastError != null) {
+                    return@withContext Result.failure(lastError!!)
                 }
                 return@withContext Result.success(added)
             }
@@ -66,14 +77,22 @@ class FeedRepository(private val api: FeedApi = FeedApi()) {
             val candidates = mutableSetOf<VideoInfo>()
             val rounds = 6
             repeat(rounds) {
-                val batch = api.getFeed(page = pageCursor++).getOrNull() ?: return@repeat
+                val result = api.getFeed(page = pageCursor++)
+                val batch = result.getOrNull()
+                if (batch == null) {
+                    lastError = result.exceptionOrNull()
+                    return@repeat
+                }
                 for (video in batch) {
                     if (video.awemeId.isBlank() || video.awemeId in seenIds) continue
                     candidates.add(video)
                 }
             }
 
-            if (candidates.isEmpty()) return@withContext Result.success(0)
+            if (candidates.isEmpty()) {
+                if (lastError != null) return@withContext Result.failure(lastError!!)
+                return@withContext Result.success(0)
+            }
 
             val sorted = candidates.sortedWith(
                 compareByDescending<VideoInfo> { it.tvScore() }
